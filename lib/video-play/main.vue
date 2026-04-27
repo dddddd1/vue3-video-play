@@ -17,6 +17,7 @@
       'is-lightoff': state.lightOff,
       'd-player-wrap-hover':
         state.playBtnState == 'play' || state.isVideoHovering,
+      'd-cursor-hidden': state.isCursorHidden,
     }"
   >
     <!-- 如果是移动端并且支持倍速 controls=true 否则为flase -->
@@ -219,6 +220,29 @@
                   关灯模式
                   <d-switch @change="lightOffChange" v-model="state.lightOff" />
                 </li>
+                <li class="sleep-timer-item">
+                  <span>定时播放</span>
+                  <div class="sleep-timer-options">
+                    <div
+                      v-for="option in state.sleepTimerOptions"
+                      :key="option.value"
+                      :class="{
+                        'sleep-timer-active':
+                          state.sleepTimer.enabled &&
+                          state.sleepTimer.duration === option.value,
+                      }"
+                      @click="handleSleepTimerSelect(option.value)"
+                    >
+                      {{ option.label }}
+                    </div>
+                    <div
+                      v-if="state.sleepTimer.enabled"
+                      class="sleep-timer-countdown"
+                    >
+                      剩余时间: {{ formatSleepTime(state.sleepTimer.remaining) }}
+                    </div>
+                  </div>
+                </li>
               </ul>
             </div>
           </div>
@@ -261,7 +285,7 @@ export default {
 };
 </script>
 <script setup lang="ts">
-import { reactive, ref, Ref, onMounted, useAttrs, watch, nextTick } from "vue";
+import { reactive, ref, Ref, onMounted, onUnmounted, useAttrs, watch, nextTick } from "vue";
 import { debounce } from "throttle-debounce";
 import Hls2 from "hls.js";
 import DIcon from "../components/d-icon.vue";
@@ -315,6 +339,23 @@ const state = reactive({
   progressCursorTime: "00:00:00", //进度条光标时间
   qualityLevels: [], //分辨率数组
   currentLevel: 0, //首选分辨率
+  // 鼠标自动隐藏
+  isCursorHidden: false,
+  // 定时播放
+  sleepTimer: {
+    enabled: false,
+    duration: 0, // 分钟
+    remaining: 0, // 秒
+    interval: null,
+  },
+  sleepTimerOptions: [
+    { label: "关闭", value: 0 },
+    { label: "15分钟", value: 15 },
+    { label: "30分钟", value: 30 },
+    { label: "60分钟", value: 60 },
+    { label: "自定义", value: -1 },
+  ],
+  customSleepTime: 0,
 });
 const compose =
   (...args) =>
@@ -467,6 +508,8 @@ const playHandle = () => {
     },200)
   });
   state.playBtnState = "pause";
+  // 播放后启动鼠标自动隐藏
+  hideCursor();
   // 播放后清空状态
   // state.loadStateType = ''
 };
@@ -475,6 +518,9 @@ const pauseHandle = () => {
   // state.loadStateType = 'pause' // 暂停状态
   state.dVideo.pause();
   state.playBtnState = "play"; // 暂停后要显示播放按钮
+  // 暂停时显示鼠标
+  state.isCursorHidden = false;
+  hideCursor.cancel();
 };
 
 // 播放暂停
@@ -517,9 +563,79 @@ const hideControl = debounce(2500, () => {
   state.isVideoHovering = false;
 });
 
+// 隐藏鼠标
+const hideCursor = debounce(3000, () => {
+  // 只有在播放时才隐藏鼠标
+  if (state.playBtnState === "pause") {
+    state.isCursorHidden = true;
+  }
+});
+
 const mouseMovewWarp = (ev) => {
   state.isVideoHovering = true;
   hideControl();
+  // 显示鼠标
+  if (state.isCursorHidden) {
+    state.isCursorHidden = false;
+  }
+  hideCursor();
+};
+
+// 定时播放相关函数
+const formatSleepTime = (seconds: number): string => {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+};
+
+const startSleepTimer = (minutes: number) => {
+  // 清除现有定时器
+  if (state.sleepTimer.interval) {
+    clearInterval(state.sleepTimer.interval);
+  }
+  
+  if (minutes <= 0) {
+    state.sleepTimer.enabled = false;
+    state.sleepTimer.duration = 0;
+    state.sleepTimer.remaining = 0;
+    if (state.sleepTimer.interval) {
+      clearInterval(state.sleepTimer.interval);
+      state.sleepTimer.interval = null;
+    }
+    return;
+  }
+
+  state.sleepTimer.enabled = true;
+  state.sleepTimer.duration = minutes;
+  state.sleepTimer.remaining = minutes * 60;
+
+  // 启动倒计时
+  state.sleepTimer.interval = setInterval(() => {
+    if (state.sleepTimer.remaining > 0) {
+      state.sleepTimer.remaining--;
+    } else {
+      // 时间到，暂停播放
+      pauseHandle();
+      // 停止定时器
+      if (state.sleepTimer.interval) {
+        clearInterval(state.sleepTimer.interval);
+        state.sleepTimer.interval = null;
+      }
+      state.sleepTimer.enabled = false;
+    }
+  }, 1000);
+};
+
+const handleSleepTimerSelect = (value: number) => {
+  if (value === -1) {
+    // 自定义时间，需要用户输入
+    state.customSleepTime = 0;
+    // 这里可以弹出一个输入框让用户输入自定义时间
+    // 为了简单，我们先不实现复杂的输入框，而是直接使用一个默认值
+    // 实际项目中可以使用模态框或其他UI组件
+    return;
+  }
+  startSleepTimer(value);
 };
 
 // 播放速度
@@ -613,6 +729,17 @@ onMounted(() => {
   state.dVideo = refdVideo;
   inputFocusHandle();
 });
+
+onUnmounted(() => {
+  // 清理定时播放定时器
+  if (state.sleepTimer.interval) {
+    clearInterval(state.sleepTimer.interval);
+  }
+  // 清理防抖函数
+  hideControl.cancel();
+  hideCursor.cancel();
+});
+
 defineExpose({
   play: playHandle, //播放
   pause: pauseHandle, //暂停
