@@ -315,3 +315,63 @@
   font-size: 12px;
   color: rgba(255, 255, 255, 0.8);
 }
+
+// 自定义时间输入框样式
+.custom-time-input {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.custom-time-input input {
+  width: 80px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+}
+
+.custom-time-input input:focus {
+  border-color: rgba(var(--primary-color), 1);
+}
+
+.custom-time-unit {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.custom-time-input button {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.custom-time-confirm {
+  background: rgba(var(--primary-color), 1);
+  color: #fff;
+}
+
+.custom-time-confirm:hover {
+  opacity: 0.8;
+}
+
+.custom-time-cancel {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.custom-time-cancel:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
