@@ -59,3 +59,55 @@ export const requestPictureInPicture = (el: HTMLElement | Document | Window) => 
         });
     }
 }
+
+// 视频截图工具
+export interface ScreenshotOptions {
+    format?: 'png' | 'jpeg' | 'webp';
+    quality?: number;
+    filename?: string;
+}
+
+export const captureVideoFrame = (
+    video: HTMLVideoElement,
+    options: ScreenshotOptions = {}
+): string => {
+    const { format = 'png', quality = 0.92 } = options;
+    
+    if (!video || video.readyState < 2) {
+        throw new Error('Video is not ready for screenshot');
+    }
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    if (!ctx) {
+        throw new Error('Failed to create canvas context');
+    }
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const mimeType = format === 'png' ? 'image/png' : 
+                     format === 'webp' ? 'image/webp' : 'image/jpeg';
+    
+    return canvas.toDataURL(mimeType, quality);
+};
+
+export const downloadScreenshot = (dataUrl: string, filename: string): void => {
+    const link = document.createElement('a');
+    link.download = filename;
+    link.href = dataUrl;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+};
+
+export const generateScreenshotFilename = (format: string, title?: string): string => {
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 10);
+    const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '-');
+    const baseName = title || 'screenshot';
+    return `${baseName}_${dateStr}_${timeStr}.${format}`;
+};

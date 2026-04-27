@@ -21,6 +21,8 @@ export const videoEmits = [
   "ended",
   "error",
   "stalled",
+  "screenshot",
+  "screenshotDownload",
 ];
 export const defineProps = {
   width: { type: String, default: "800px" },
@@ -59,4 +61,20 @@ export const defineProps = {
     ],
   }, //是否显示控制器
   preload: { type: String, default: "auto" }, //预加载
+  screenshotFormat: { 
+    type: String as PropType<"png" | "jpeg" | "webp">, 
+    default: "png" 
+  }, //截图格式
+  screenshotQuality: { 
+    type: Number, 
+    default: 0.92 
+  }, //截图质量 0-1
+  rememberProgress: { 
+    type: Boolean, 
+    default: true 
+  }, //是否记忆播放进度
+  progressStorageKey: { 
+    type: String, 
+    default: "" 
+  }, //播放进度存储key，不传则使用src作为key
 };

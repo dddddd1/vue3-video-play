@@ -41,17 +41,21 @@ const options = reactive({
   ligthOff: false, //关灯模式
   volume: 0.3, //默认音量大小
   control: true, //是否显示控制器
-  title: "", //视频名称
+  title: "钢铁侠", //视频名称
   type: "video/mp4",
   // src: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", //视频源
   src: "https://cdn.jsdelivr.net/gh/xdlumia/files/video-play/IronMan.mp4", //视频源
   // src: "https://logos-channel.scaleengine.net/logos-channel/live/biblescreen-ad-free/playlist.m3u8", //视频源
   poster: "https://cdn.jsdelivr.net/gh/xdlumia/files/video-play/ironMan.jpg", //封面
+  screenshotFormat: "png", //截图格式
+  screenshotQuality: 0.92, //截图质量
+  rememberProgress: true, //记忆播放进度
   controlBtns: [
     "audioTrack",
     "quality",
     "speedRate",
     "volume",
+    "screenshot",
     "setting",
     "pip",
     "pageFullScreen",
