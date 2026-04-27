@@ -376,10 +376,42 @@ const refPlayerControl: Ref<HTMLElement> = ref(null); //播放器控制器
 const refInput: Ref<HTMLElement> = ref(null); //快捷键操作
 
 const PROGRESS_STORAGE_PREFIX = "vue3-video-play-progress_";
+const SETTINGS_STORAGE_PREFIX = "vue3-video-play-settings_";
 
 const getProgressStorageKey = (): string => {
   const customKey = props.progressStorageKey || props.src;
   return `${PROGRESS_STORAGE_PREFIX}${customKey}`;
+};
+
+const getSettingsStorageKey = (): string => {
+  const customKey = props.progressStorageKey || props.src;
+  return `${SETTINGS_STORAGE_PREFIX}${customKey}`;
+};
+
+const loadRememberProgressSetting = (): boolean => {
+  try {
+    const key = getSettingsStorageKey();
+    const saved = localStorage.getItem(key);
+    if (saved !== null) {
+      return JSON.parse(saved).rememberProgress;
+    }
+  } catch (e) {
+    console.warn("Failed to load rememberProgress setting:", e);
+  }
+  return props.rememberProgress;
+};
+
+const saveRememberProgressSetting = (val: boolean) => {
+  try {
+    const key = getSettingsStorageKey();
+    const data = {
+      rememberProgress: val,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (e) {
+    console.warn("Failed to save rememberProgress setting:", e);
+  }
 };
 
 const loadSavedProgress = (): number => {
@@ -425,6 +457,7 @@ const state = reactive({
   dVideo: null,
   ...props, //如果有自定义配置就会替换默认配置
   muted: props.muted,
+  rememberProgress: loadRememberProgressSetting(), // 从 localStorage 读取持久化的设置
   playBtnState: props.autoPlay ? "pause" : "play", // 播放按钮状态
   loadStateType: "loadstart", // 加载状态类型 //loadstart初始化  waiting缓冲 ended播放结束
   fullScreen: false,
@@ -700,9 +733,7 @@ const lightOffChange = (val) => {
 const rememberProgressChange = (val) => {
   state.rememberProgress = val;
   emits("rememberProgressChange", val, state.dVideo);
-  if (!val) {
-    clearSavedProgress();
-  }
+  saveRememberProgressSetting(val);
 };
 
 // 截图功能
@@ -852,15 +883,9 @@ watch(
   { immediate: true }
 );
 
-watch(
-  () => props.rememberProgress,
-  (newVal) => {
-    state.rememberProgress = newVal;
-    if (!newVal) {
-      clearSavedProgress();
-    }
-  }
-);
+// 注意：props.rememberProgress 只作为初始默认值
+// 用户通过 UI 切换的设置会保存在 localStorage 中并优先使用
+// 如果需要父组件强制更新，可以通过暴露的方法或重新初始化
 
 watch(
   () => props.screenshotFormat,
