@@ -44,6 +44,7 @@
         height="100%"
         :src="props.src"
         :poster="props.poster"
+        crossorigin="anonymous"
       >
         您的浏览器不支持Video标签。
       </video>
@@ -713,7 +714,27 @@ const handleScreenshot = async (mode: 'preview' | 'download') => {
     
     if (videoElement.readyState < 2) {
       console.warn('Video is not ready for screenshot');
+      state.handleType = "screenshotError";
+      clearHandleType();
       return;
+    }
+
+    // 检查是否为跨域视频且无法访问画布
+    const testCanvas = document.createElement('canvas');
+    const testCtx = testCanvas.getContext('2d');
+    if (testCtx) {
+      testCanvas.width = 1;
+      testCanvas.height = 1;
+      try {
+        testCtx.drawImage(videoElement, 0, 0, 1, 1);
+        // 尝试调用 toDataURL 检测是否被污染
+        testCanvas.toDataURL();
+      } catch (e) {
+        console.error('Screenshot failed: Video is cross-origin and CORS is not properly configured.', e);
+        state.handleType = "screenshotError";
+        clearHandleType();
+        return;
+      }
     }
 
     const dataUrl = captureVideoFrame(videoElement, {
@@ -744,6 +765,8 @@ const handleScreenshot = async (mode: 'preview' | 'download') => {
     }
   } catch (error) {
     console.error('Screenshot failed:', error);
+    state.handleType = "screenshotError";
+    clearHandleType();
   }
 };
 
@@ -827,6 +850,23 @@ watch(
     });
   },
   { immediate: true }
+);
+
+watch(
+  () => props.rememberProgress,
+  (newVal) => {
+    state.rememberProgress = newVal;
+    if (!newVal) {
+      clearSavedProgress();
+    }
+  }
+);
+
+watch(
+  () => props.screenshotFormat,
+  (newVal) => {
+    state.screenshotFormat = newVal as 'png' | 'jpeg' | 'webp';
+  }
 );
 onMounted(() => {
   state.dVideo = refdVideo;
