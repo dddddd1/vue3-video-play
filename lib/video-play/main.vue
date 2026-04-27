@@ -2,7 +2,7 @@
  * @Author: web.王晓冬
  * @Date: 2020-11-03 16:29:47
  * @LastEditors: itab.link
- * @LastEditTime: 2023-11-09 15:50:42
+ * @LastEditTime: 2026-04-27
  * @Description: file content
 */
 
@@ -199,6 +199,43 @@
               ></d-icon>
             </span>
           </div>
+          <!-- 截图按钮 -->
+          <div
+            class="d-tool-item screenshot-btn"
+            v-if="props.controlBtns.includes('screenshot')"
+          >
+            <d-icon size="20" icon="icon-settings"></d-icon>
+            <div class="d-tool-item-main">
+              <ul class="speed-main screenshot-menu">
+                <li @click="handleScreenshot('preview')">
+                  预览截图
+                </li>
+                <li @click="handleScreenshot('download')">
+                  下载截图
+                </li>
+                <li class="screenshot-divider"></li>
+                <li class="screenshot-format-title">截图格式：</li>
+                <li
+                  :class="{ 'speed-active': state.screenshotFormat === 'png' }"
+                  @click="changeScreenshotFormat('png')"
+                >
+                  PNG
+                </li>
+                <li
+                  :class="{ 'speed-active': state.screenshotFormat === 'jpeg' }"
+                  @click="changeScreenshotFormat('jpeg')"
+                >
+                  JPEG
+                </li>
+                <li
+                  :class="{ 'speed-active': state.screenshotFormat === 'webp' }"
+                  @click="changeScreenshotFormat('webp')"
+                >
+                  WebP
+                </li>
+              </ul>
+            </div>
+          </div>
           <!-- 设置 -->
           <div
             class="d-tool-item setting-btn"
@@ -218,6 +255,10 @@
                 <li>
                   关灯模式
                   <d-switch @change="lightOffChange" v-model="state.lightOff" />
+                </li>
+                <li>
+                  记忆播放进度
+                  <d-switch @change="rememberProgressChange" v-model="state.rememberProgress" />
                 </li>
               </ul>
             </div>
@@ -252,6 +293,41 @@
         </div>
       </div>
     </div>
+
+    <!-- 截图预览弹窗 -->
+    <transition name="d-fade-in">
+      <div 
+        class="d-screenshot-preview" 
+        v-show="state.showScreenshotPreview"
+        @click.self="closeScreenshotPreview"
+      >
+        <div class="d-screenshot-preview-content">
+          <div class="d-screenshot-preview-header">
+            <span class="d-screenshot-preview-title">截图预览</span>
+            <div class="d-screenshot-preview-actions">
+              <button class="d-screenshot-btn" @click="downloadCurrentScreenshot">
+                <d-icon size="16" icon="icon-download"></d-icon>
+                下载
+              </button>
+              <button class="d-screenshot-btn d-screenshot-btn-close" @click="closeScreenshotPreview">
+                关闭
+              </button>
+            </div>
+          </div>
+          <div class="d-screenshot-preview-body">
+            <img 
+              v-if="state.currentScreenshotDataUrl" 
+              :src="state.currentScreenshotDataUrl" 
+              alt="screenshot"
+              class="d-screenshot-image"
+            />
+            <div v-else class="d-screenshot-placeholder">
+              截图失败
+            </div>
+          </div>
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 <script lang="ts">
@@ -261,7 +337,7 @@ export default {
 };
 </script>
 <script setup lang="ts">
-import { reactive, ref, Ref, onMounted, useAttrs, watch, nextTick } from "vue";
+import { reactive, ref, Ref, onMounted, useAttrs, watch, nextTick, onBeforeUnmount } from "vue";
 import { debounce } from "throttle-debounce";
 import Hls2 from "hls.js";
 import DIcon from "../components/d-icon.vue";
@@ -278,6 +354,9 @@ import {
   toggleFullScreen,
   isMobile,
   firstUpperCase,
+  captureVideoFrame,
+  downloadScreenshot,
+  generateScreenshotFilename,
 } from "../utils/util";
 const Hls = new Hls2({ fragLoadingTimeOut: 2000 });
 import { videoEmits, defineProps } from "./plugins/index";
@@ -287,12 +366,60 @@ const emits = defineEmits([
   "mirrorChange",
   "loopChange",
   "lightOffChange",
+  "rememberProgressChange",
 ]); //emits
 
 const refPlayerWrap: Ref<HTMLElement> = ref(null); //wrap
 const refdVideo: Ref<HTMLElement> = ref(null); // 视频播放器
 const refPlayerControl: Ref<HTMLElement> = ref(null); //播放器控制器
 const refInput: Ref<HTMLElement> = ref(null); //快捷键操作
+
+const PROGRESS_STORAGE_PREFIX = "vue3-video-play-progress_";
+
+const getProgressStorageKey = (): string => {
+  const customKey = props.progressStorageKey || props.src;
+  return `${PROGRESS_STORAGE_PREFIX}${customKey}`;
+};
+
+const loadSavedProgress = (): number => {
+  try {
+    const key = getProgressStorageKey();
+    const saved = localStorage.getItem(key);
+    if (saved) {
+      const { progress, duration } = JSON.parse(saved);
+      return progress * duration;
+    }
+  } catch (e) {
+    console.warn("Failed to load saved progress:", e);
+  }
+  return 0;
+};
+
+const saveProgress = debounce(1000, () => {
+  if (!state.rememberProgress || !state.dVideo) return;
+  try {
+    const video = state.dVideo as HTMLVideoElement;
+    const key = getProgressStorageKey();
+    const data = {
+      progress: video.currentTime / video.duration,
+      duration: video.duration,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (e) {
+    console.warn("Failed to save progress:", e);
+  }
+});
+
+const clearSavedProgress = () => {
+  try {
+    const key = getProgressStorageKey();
+    localStorage.removeItem(key);
+  } catch (e) {
+    console.warn("Failed to clear progress:", e);
+  }
+};
+
 const state = reactive({
   dVideo: null,
   ...props, //如果有自定义配置就会替换默认配置
@@ -315,6 +442,10 @@ const state = reactive({
   progressCursorTime: "00:00:00", //进度条光标时间
   qualityLevels: [], //分辨率数组
   currentLevel: 0, //首选分辨率
+  screenshotFormat: props.screenshotFormat as 'png' | 'jpeg' | 'webp',
+  showScreenshotPreview: false,
+  currentScreenshotDataUrl: '',
+  currentScreenshotFilename: '',
 });
 const compose =
   (...args) =>
@@ -352,6 +483,14 @@ videoEvents["onDurationchange"] = (ev) => {
   emits("durationchange", ev);
   if (props.currentTime != 0) {
     state.dVideo.currentTime = props.currentTime;
+  } else if (state.rememberProgress) {
+    const savedTime = loadSavedProgress();
+    const duration = state.dVideo.duration || ev.target.duration || 0;
+    if (savedTime > 0 && savedTime < duration * 0.95) {
+      state.dVideo.currentTime = savedTime;
+      state.handleType = "progressRestore";
+      clearHandleType();
+    }
   }
 
   //更新当前时长的所有状态
@@ -376,7 +515,15 @@ videoEvents["onTimeupdate"] = (ev) => {
   state.playProgress = currentTime / duration; //播放进度比例
   state.currentTime = timeFormat(currentTime);
   state.totalTime = timeFormat(duration);
+  saveProgress();
 };
+
+// 播放结束时清除进度（如果已播放完）
+videoEvents["onEnded"] = compose(videoEvents["onEnded"], () => {
+  if (state.rememberProgress) {
+    clearSavedProgress();
+  }
+});
 // error
 videoEvents["onError"] = compose(videoEvents["onError"], () => {
   state.playBtnState = "replay"; //此时的控制按钮应该显示重新播放
@@ -548,6 +695,78 @@ const lightOffChange = (val) => {
   emits("lightOffChange", val, state.dVideo);
 };
 
+// 记忆播放进度事件
+const rememberProgressChange = (val) => {
+  state.rememberProgress = val;
+  emits("rememberProgressChange", val, state.dVideo);
+  if (!val) {
+    clearSavedProgress();
+  }
+};
+
+// 截图功能
+const handleScreenshot = async (mode: 'preview' | 'download') => {
+  if (!state.dVideo) return;
+  
+  try {
+    const videoElement = state.dVideo as HTMLVideoElement;
+    
+    if (videoElement.readyState < 2) {
+      console.warn('Video is not ready for screenshot');
+      return;
+    }
+
+    const dataUrl = captureVideoFrame(videoElement, {
+      format: state.screenshotFormat,
+      quality: props.screenshotQuality,
+    });
+
+    const filename = generateScreenshotFilename(state.screenshotFormat, props.title);
+    
+    emits('screenshot', {
+      dataUrl,
+      format: state.screenshotFormat,
+      filename,
+      videoElement,
+    });
+
+    if (mode === 'download') {
+      downloadScreenshot(dataUrl, filename);
+      emits('screenshotDownload', {
+        dataUrl,
+        format: state.screenshotFormat,
+        filename,
+      });
+    } else {
+      state.currentScreenshotDataUrl = dataUrl;
+      state.currentScreenshotFilename = filename;
+      state.showScreenshotPreview = true;
+    }
+  } catch (error) {
+    console.error('Screenshot failed:', error);
+  }
+};
+
+const changeScreenshotFormat = (format: 'png' | 'jpeg' | 'webp') => {
+  state.screenshotFormat = format;
+};
+
+const closeScreenshotPreview = () => {
+  state.showScreenshotPreview = false;
+};
+
+const downloadCurrentScreenshot = () => {
+  if (state.currentScreenshotDataUrl && state.currentScreenshotFilename) {
+    downloadScreenshot(state.currentScreenshotDataUrl, state.currentScreenshotFilename);
+    emits('screenshotDownload', {
+      dataUrl: state.currentScreenshotDataUrl,
+      format: state.screenshotFormat,
+      filename: state.currentScreenshotFilename,
+    });
+  }
+  closeScreenshotPreview();
+};
+
 const requestPictureInPictureHandle = () => {
   requestPictureInPicture(state.dVideo);
 };
@@ -613,10 +832,29 @@ onMounted(() => {
   state.dVideo = refdVideo;
   inputFocusHandle();
 });
+
+onBeforeUnmount(() => {
+  if (state.rememberProgress && state.dVideo) {
+    saveProgress();
+  }
+  saveProgress.cancel();
+});
+
 defineExpose({
   play: playHandle, //播放
   pause: pauseHandle, //暂停
   togglePlay, //暂停或播放
+  screenshot: (mode: 'preview' | 'download' = 'preview') => handleScreenshot(mode),
+  captureFrame: () => {
+    if (!state.dVideo) return null;
+    return captureVideoFrame(state.dVideo as HTMLVideoElement, {
+      format: state.screenshotFormat,
+      quality: props.screenshotQuality,
+    });
+  },
+  saveCurrentProgress: () => saveProgress(),
+  clearSavedProgress: () => clearSavedProgress(),
+  getSavedProgress: () => loadSavedProgress(),
 });
 </script>
 
@@ -631,5 +869,136 @@ defineExpose({
   width: v-bind(width);
   height: v-bind(height);
 }
+
+// 截图预览弹窗样式
+.d-screenshot-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9999999;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 40px;
+
+  &-content {
+    max-width: 90vw;
+    max-height: 90vh;
+    background: #1a1a1a;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  }
+
+  &-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 20px;
+    background: #252525;
+    border-bottom: 1px solid #333;
+  }
+
+  &-title {
+    font-size: 16px;
+    font-weight: 500;
+    color: #fff;
+  }
+
+  &-actions {
+    display: flex;
+    gap: 12px;
+  }
+
+  &-body {
+    padding: 20px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex: 1;
+    overflow: auto;
+  }
+}
+
+.d-screenshot-image {
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.d-screenshot-placeholder {
+  color: #999;
+  padding: 40px;
+}
+
+.d-screenshot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  font-size: 14px;
+  color: #fff;
+  background: rgba(var(--primary-color), 0.9);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover {
+    background: rgba(var(--primary-color), 1);
+  }
+
+  &-close {
+    background: #444;
+    &:hover {
+      background: #555;
+    }
+  }
+}
+
+// 截图菜单样式
+.screenshot-menu {
+  min-width: 140px;
+
+  .screenshot-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.1);
+    margin: 8px 0;
+    cursor: default;
+    &:hover {
+      opacity: 1;
+    }
+  }
+
+  .screenshot-format-title {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.5);
+    padding: 4px 0;
+    cursor: default;
+    &:hover {
+      opacity: 1;
+    }
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.screenshot-btn {
+  .d-icon {
+    color: #fff;
+  }
+}
+
 @import "../style/vPlayer.less";
 </style>
