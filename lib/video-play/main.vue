@@ -228,12 +228,30 @@
                       :key="option.value"
                       :class="{
                         'sleep-timer-active':
+                          option.value !== -1 &&
                           state.sleepTimer.enabled &&
                           state.sleepTimer.duration === option.value,
                       }"
                       @click="handleSleepTimerSelect(option.value)"
                     >
                       {{ option.label }}
+                    </div>
+                    <!-- 自定义时间输入框 -->
+                    <div v-if="state.showCustomTimeInput" class="custom-time-input">
+                      <input
+                        type="number"
+                        v-model.number="state.customSleepTime"
+                        min="1"
+                        placeholder="输入分钟数"
+                        @keyup.enter="handleCustomTimeInput(state.customSleepTime)"
+                      />
+                      <span class="custom-time-unit">分钟</span>
+                      <button class="custom-time-confirm" @click="handleCustomTimeInput(state.customSleepTime)">
+                        确认
+                      </button>
+                      <button class="custom-time-cancel" @click="cancelCustomTimeInput">
+                        取消
+                      </button>
                     </div>
                     <div
                       v-if="state.sleepTimer.enabled"
@@ -356,6 +374,7 @@ const state = reactive({
     { label: "自定义", value: -1 },
   ],
   customSleepTime: 0,
+  showCustomTimeInput: false,
 });
 const compose =
   (...args) =>
@@ -628,14 +647,29 @@ const startSleepTimer = (minutes: number) => {
 
 const handleSleepTimerSelect = (value: number) => {
   if (value === -1) {
-    // 自定义时间，需要用户输入
+    // 显示自定义时间输入框
+    state.showCustomTimeInput = true;
     state.customSleepTime = 0;
-    // 这里可以弹出一个输入框让用户输入自定义时间
-    // 为了简单，我们先不实现复杂的输入框，而是直接使用一个默认值
-    // 实际项目中可以使用模态框或其他UI组件
     return;
   }
+  // 隐藏自定义输入框
+  state.showCustomTimeInput = false;
   startSleepTimer(value);
+};
+
+// 处理自定义时间输入
+const handleCustomTimeInput = (minutes: number) => {
+  const parsedMinutes = parseInt(String(minutes), 10);
+  if (!isNaN(parsedMinutes) && parsedMinutes > 0) {
+    startSleepTimer(parsedMinutes);
+    state.showCustomTimeInput = false;
+  }
+};
+
+// 取消自定义时间
+const cancelCustomTimeInput = () => {
+  state.showCustomTimeInput = false;
+  state.customSleepTime = 0;
 };
 
 // 播放速度
